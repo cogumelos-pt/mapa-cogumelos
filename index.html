@@ -2,8 +2,16 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Грибная карта</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Грибы">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1d3a2a">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -17,7 +25,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;font:16px/1.5 Outfit,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 #map{position:fixed;inset:0}
-header{position:fixed;top:0;left:0;right:0;z-index:1000;background:var(--moss);color:#fff;padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header{position:fixed;top:0;left:0;right:0;z-index:1000;background:var(--moss);color:#fff;padding:calc(8px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 header h1{font-size:19px;margin:0;font-weight:800;flex:1 1 auto}
 header label{display:flex;gap:6px;align-items:center;font-size:15px;white-space:nowrap}
 select,button,input,textarea{font:inherit;font-size:16px}
@@ -26,7 +34,7 @@ button{min-height:44px;padding:8px 14px;border-radius:10px;border:0;background:v
 button.ghost{background:transparent;color:inherit;border:1px solid currentColor}
 button:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--chant)}
-#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--card);border-radius:18px 18px 0 0;box-shadow:0 -6px 24px #0004;max-height:60vh;overflow:auto;padding:14px 16px 22px}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--card);border-radius:18px 18px 0 0;box-shadow:0 -6px 24px #0004;max-height:60vh;overflow:auto;padding:14px 16px calc(22px + env(safe-area-inset-bottom))}
 #sheet.min{max-height:64px;overflow:hidden}
 .grab{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .grab b{font-size:17px}
