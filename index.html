@@ -207,6 +207,32 @@ async function osmInfo(lat,lon){
   for(const e of j.elements||[]){if(!e.tags){water++;continue}forest++;const t=e.tags;if(t.leaf_type)leaf.add(t.leaf_type);for(const k of ['genus','species','taxon','name','wood'])if(t[k])txt.push(t[k])}
   return {forest:forest>0,water:water>0,leaf:[...leaf],txt:txt.join(', ').toLowerCase()};
 }
+// ===== Где оставить машину: парковки и дороги из OSM =====
+const hav=(a,b,c,d)=>{const R=6371000,r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+const RD={primary:'шоссе',secondary:'дорога',tertiary:'местная дорога',unclassified:'местная дорога',residential:'улица',service:'подъезд',track:'грунтовка'};
+async function carInfo(lat,lon){
+  const q=`[out:json][timeout:25];(nwr(around:3000,${lat},${lon})["amenity"="parking"]["access"!~"^(private|no)$"];);out center tags;way(around:2000,${lat},${lon})["highway"~"^(primary|secondary|tertiary|unclassified|residential|service|track)$"]["access"!~"^(private|no)$"]["motor_vehicle"!~"^(private|no)$"];out geom tags;`;
+  const j=await jget('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q),30000);
+  let park=null,paved=null,track=null;
+  for(const e of j.elements||[]){const t=e.tags||{};
+    if(t.amenity==='parking'){const p=e.center||{lat:e.lat,lon:e.lon};if(p.lat==null)continue;const d=hav(lat,lon,p.lat,p.lon);
+      if(!park||d<park.d)park={d,lat:p.lat,lon:p.lon,name:t.name||'',fee:t.fee==='yes',surface:t.surface||''};continue}
+    if(!t.highway||!e.geometry)continue;
+    let best=null;for(const g of e.geometry){const d=hav(lat,lon,g.lat,g.lon);if(!best||d<best.d)best={d,lat:g.lat,lon:g.lon}}
+    const o={...best,kind:RD[t.highway]||t.highway,name:t.name||t.ref||'',grade:t.tracktype||'',surface:t.surface||''};
+    if(t.highway==='track'){if(!track||o.d<track.d)track=o}else if(!paved||o.d<paved.d)paved=o}
+  return {park,paved,track};
+}
+function carPlan(C){
+  if(!C)return null;const {park,paved,track}=C;
+  // парковка выигрывает, если до неё не намного дальше, чем до обочины
+  if(park&&(park.d<1200||!paved||park.d<paved.d+600))return {...park,why:'парковка'+(park.name?` «${park.name}»`:'')+(park.fee?' (платная)':'')};
+  if(paved)return {...paved,why:'обочина: '+paved.kind+(paved.name?' '+paved.name:'')};
+  if(track)return {...track,why:'грунтовка'+(track.grade?` (${track.grade})`:'')+' — только для высокой машины'};
+  return null;
+}
+const carL=L.layerGroup();
+const fmtD=d=>d<1000?Math.round(d/10)*10+' м':(d/1000).toFixed(1)+' км';
 function treeScore(cos,osm,s){
   if(cos&&cos.txt){const t=cos.txt,lab='COS: '+cos.label;
     if(/floresta|povoamento|pinheiro|sobreiro|azinheira|carvalh|castanheiro|eucalipt|folhosa|resinos/.test(t))return treeFromText(t,null,s,lab);
@@ -243,10 +269,14 @@ async function analyse(lat,lon){
   $('sheet').classList.remove('min');$('title').textContent=`Точка ${lat.toFixed(4)}, ${lon.toFixed(4)}`;
   $('out').innerHTML='<p class="note">Загружаю погоду, почву, рельеф и карту лесов…</p>';
   const wU=`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=${DV}&hourly=${HV.join(',')}&past_days=30&forecast_days=8&timezone=auto`;
+  carL.clearLayers();
+  const carP=carInfo(lat,lon).catch(()=>null);
   const [w,so,te,co,os]=await Promise.allSettled([jget(wU),soil(lat,lon),terrain(lat,lon),cosInfo(lat,lon),osmInfo(lat,lon)]);
   if(w.status!=='fulfilled'){$('out').innerHTML='<p>Не удалось получить погоду (Open-Meteo). Проверьте интернет и попробуйте ещё раз.</p>';return}
-  PT={lat,lon,W:w.value,H:hourlyByDay(w.value.hourly),S:so.value||{},T:te.value||{elev:w.value.elevation},C:co.value,O:os.value};
+  PT={lat,lon,W:w.value,H:hourlyByDay(w.value.hourly),S:so.value||{},T:te.value||{elev:w.value.elevation},C:co.value,O:os.value,car:'loading'};
   renderPoint();
+  const car=await carP;if(!PT||PT.lat!==lat||PT.lon!==lon)return;
+  PT.car=car;drawCar();renderPoint();
 }
 function evalPoint(s){
   const {W,H,S,T,C,O}=PT,d=W.daily,i0=idxToday(d,30);
@@ -264,6 +294,22 @@ function evalPoint(s){
   const H0=hw?hs/hw:.5;
   return {s,days,sel,hab,H0,tl,prob:Math.round(sel.v*H0),probs:days.map(x=>Math.round(x.v*H0))};
 }
+function drawCar(){
+  carL.clearLayers();if(!map.hasLayer(carL))carL.addTo(map);
+  const p=carPlan(PT.car);if(!p)return;
+  L.polyline([[p.lat,p.lon],[PT.lat,PT.lon]],{color:'#1d3a2a',weight:3,dashArray:'6 8',interactive:false}).addTo(carL);
+  L.marker([p.lat,p.lon],{icon:L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,15],html:'<div style="width:30px;height:30px;border-radius:8px;background:#1d5fbf;color:#fff;font:800 18px/30px Outfit,sans-serif;text-align:center;box-shadow:0 1px 4px #0006">P</div>'})}).bindPopup('Оставить машину: '+esc(p.why)).addTo(carL);
+}
+function carHtml(){
+  const C=PT.car;if(C==='loading')return '<h3>Где оставить машину</h3><p class="note">Ищу парковки и дороги рядом…</p>';
+  if(!C)return '<h3>Где оставить машину</h3><p class="note">Не удалось получить данные о дорогах — попробуйте ещё раз позже.</p>';
+  const p=carPlan(C),row=(t,o)=>o?`<span>${t}</span><span>${fmtD(o.d)}</span>`:`<span>${t}</span><span>нет в 2–3 км</span>`;
+  const nav=p?`<p><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat.toFixed(6)},${p.lon.toFixed(6)}" target="_blank" rel="noopener">Навигация к машине — Google Maps</a> · <a href="https://waze.com/ul?ll=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&navigate=yes" target="_blank" rel="noopener">Waze</a></p>`:'';
+  return `<h3>Где оставить машину</h3>
+   ${p?`<p>Лучше: <b>${esc(p.why)}</b>, оттуда <b>${fmtD(p.d)}</b> пешком по прямой${p.d>1500?' — далековато, возможно, есть точка ближе к лесу':''}. На карте — синяя «P» и пунктир.</p>`:'<p>Рядом нет дорог для машины в OpenStreetMap.</p>'}
+   <div class="kv">${row('Парковка'+(C.park&&C.park.name?' «'+esc(C.park.name)+'»':''),C.park)}${row('Асфальт / улица'+(C.paved&&C.paved.name?' ('+esc(C.paved.name)+')':''),C.paved)}${row('Грунтовка'+(C.track&&C.track.grade?' ('+esc(C.track.grade)+')':''),C.track)}</div>
+   ${nav}<p class="note">Не ставьте машину, перекрывая лесные проезды и противопожарные дороги — там часто штрафуют. Закрытые и частные дороги я исключил.</p>`;
+}
 function renderPoint(){
   if(!PT)return;
   const all=keys().map(k=>({k,...evalPoint(SP[k])})).sort((a,b)=>b.prob-a.prob);
@@ -277,6 +323,7 @@ function renderPoint(){
    <div class="row"><div><div class="note">Шанс (${esc(dname)})</div><div class="big" style="color:${col(prob)}">${prob}</div></div>
    <div><div class="note">Погода</div><div class="big">${sel.v}</div></div><div><div class="note">Место</div><div class="big">${Math.round(H0*100)}</div></div></div>
    <p>${prob>=60?'Хорошее время — стоит идти.':prob>=35?'Условия средние, возможны находки.':'Слабо.'} Лучший день недели здесь: <b>${esc(wdLabel(days[best].date))}</b> (${probs[best]}).</p>
+   ${carHtml()}
    ${all.length>1?`<h3>Все виды на ${esc(dname)}</h3><table class="sp">${all.map(x=>`<tr><td>${esc(x.s.ru)}</td><td><span class="chip" style="background:${col(x.prob)}">${x.prob}</span></td></tr>`).join('')}</table>`:''}
    <h3>Шанс по дням</h3>
    <div class="bars">${probs.map((v,k)=>`<div class="bar ${k===o?'t':''}" style="height:${Math.max(3,v)}%"></div>`).join('')}</div>
